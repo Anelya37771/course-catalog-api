@@ -48,3 +48,14 @@ All requests were checked through `/docs` (Try it out → Execute).
 | `/courses/web-security` with `course_id: int` (temporary experiment) | 422, `Input should be a valid integer` |
 
 Pydantic validation: `Course(id="x", title="t", description="d", credits="five")` raises a `ValidationError` (`Input should be a valid integer`), while `credits="5"` is converted to the number `5`.
+
+## Bonus tasks
+
+| Request | Result |
+| --- | --- |
+| `/courses?sort=banana` | 422 (`sort` is `Literal["popular", "title"]`) |
+| `/courses?page=0` | 422 (`page` has `ge=1`) |
+| `/courses?page_size=1000` | 422 (`page_size` has `le=100`) |
+| `/courses?q=react` | `modern-frontend` |
+| `/courses?q=api` | `backend-fastapi`, `api-design` |
+| `/stats` | `{"total": 6, "total_credits": 28, "electives": 2}` |
