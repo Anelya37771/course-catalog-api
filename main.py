@@ -1,12 +1,19 @@
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
 
 from data import find_course, get_all_courses
 from models import Course, Stats
 
 app = FastAPI(title="Course Catalog API")
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],  # the frontend origin: scheme + host + port, no slash
+    allow_methods=["*"],  # allow all methods
+    allow_headers=["*"],  # allow all headers
+)
 
 def pagination(
     page: Annotated[int, Query(ge=1)] = 1,
