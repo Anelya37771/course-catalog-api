@@ -1,121 +1,115 @@
-# Course Catalog API
+# course-catalog-api
 
-A FastAPI backend for the course catalog that used to live in `lib/courses.ts` (Advanced Web Technologies, Labs 4–5). Since Lab 5 it serves the Next.js frontend `course-catalog`.
+Backend of the course catalog: FastAPI, SQLAlchemy 2.1, PostgreSQL, and Alembic
+migrations (Labs 4–7 of "Advanced Web Technologies").
 
-**Author:** Anelya Dossan, group IT3-2301
+- **Full name:** Anelya Dossan
+- **Group:** IT3-2301
+- **Lab number:** 04, 05, 07 (the database schema of Lab 06 is in the `course-catalog-db` repository)
 
 ## How to run
 
-Requires Python 3.10 or newer.
+You need Python 3.11 or newer and PostgreSQL 16 or newer.
+
+Once, as the `postgres` superuser, create the role and the database:
+
+```sql
+CREATE ROLE catalog_app LOGIN PASSWORD 'change-me';
+CREATE DATABASE course_catalog OWNER catalog_app;
+```
+
+Then, from the project folder:
 
 ```bash
-# 1. Create and activate a virtual environment
 python3 -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\Activate.ps1
-
-# 2. Install dependencies
+source .venv/bin/activate            # Windows: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-
-# 3. Start the dev server
+cp .env.example .env                 # the database address; edit it if your port/password differ
+alembic upgrade head                 # creates the tables: migrations 0001 and 0002
+psql -h localhost -U catalog_app -d course_catalog -v ON_ERROR_STOP=1 -f seed.sql
+alembic check                        # must print: No new upgrade operations detected.
 fastapi dev main.py
 ```
 
-The API runs at http://127.0.0.1:8000, the interactive docs at http://127.0.0.1:8000/docs.
+`seed.sql` can also be run from pgAdmin: Query Tool on the database → Open File → `seed.sql` → Execute.
 
-### Routes
+API documentation: http://localhost:8000/docs. The password `change-me` is for
+teaching; in a real project, passwords are never put into the repository.
 
-| Method | Path | Description |
-| --- | --- | --- |
-| GET | `/` | checks that the server is alive |
-| GET | `/courses` | course list: `is_elective` filter, `q` title search, `sort` (`popular` / `title`), pagination (`page`, `page_size`) |
-| GET | `/courses/{course_id}` | a single course, or 404 if it doesn't exist |
-| GET | `/stats` | totals for the catalog (Lab 4 bonus) |
-| POST | `/courses/{course_id}/like` | adds one like, returns the updated course (404 if no such course) |
-| POST | `/enrollments` | enrolls a student in a course, returns the record with an `id` (201) |
-| GET | `/enrollments` | all enrollments (for checking) |
+Checks (the last one needs the running server):
 
-## What was verified (Lab 4)
-
-All requests were checked through `/docs` (Try it out → Execute).
-
-| Request | Result |
-| --- | --- |
-| `/` | `{"message": "Course Catalog API is running"}` |
-| `/courses` | 6 courses; `ai-integration` first (32 likes), `api-design` last (11) |
-| `/courses?is_elective=true` | 2 courses: `ai-integration`, `api-design` |
-| `/courses?is_elective=false` | 4 courses: `modern-frontend`, `web-security`, `backend-fastapi`, `databases-postgresql` |
-| `/courses?sort=title` | `ai-integration`, `api-design`, `backend-fastapi`, `modern-frontend`, `databases-postgresql`, `web-security` |
-| `/courses?page=1&page_size=2` | `ai-integration`, `modern-frontend` |
-| `/courses?page=2&page_size=2` | `web-security`, `backend-fastapi` |
-| `/courses?page=3&page_size=2` | `databases-postgresql`, `api-design` |
-| `/courses?page=4&page_size=2` | `[]` (empty list) |
-| `/courses/web-security` | one course: Web Security Essentials |
-| `/courses/nope` | 404, `{"detail": "Course not found"}` |
-| `/courses/web-security` with `course_id: int` (temporary experiment) | 422, `Input should be a valid integer` |
-
-Pydantic validation: `Course(id="x", title="t", description="d", credits="five")` raises a `ValidationError` (`Input should be a valid integer`), while `credits="5"` is converted to the number `5`.
-
-## Bonus tasks (Lab 4)
-
-| Request | Result |
-| --- | --- |
-| `/courses?sort=banana` | 422 (`sort` is `Literal["popular", "title"]`) |
-| `/courses?page=0` | 422 (`page` has `ge=1`) |
-| `/courses?page_size=1000` | 422 (`page_size` has `le=100`) |
-| `/courses?q=react` | `modern-frontend` |
-| `/courses?q=api` | `backend-fastapi`, `api-design` |
-| `/stats` | `{"total": 6, "total_credits": 28, "electives": 2}` (since Lab 5 the key is `totalCredits`, see below) |
-
-## What changed (Lab 5)
-
-### CORS: the allowed origin
-
-`CORSMiddleware` allows exactly one origin: `http://localhost:3000` (scheme, host and port, no path, no trailing slash). That is where the Next.js frontend runs. Client Components (the elective filter, the like button, the enrollment form) send requests straight from the browser to `http://localhost:8000`, which is a different origin. Without the `access-control-allow-origin` header in the response, the browser would block JavaScript from reading it. Requests from any other origin get no permission header.
-
-| Request | Result |
-| --- | --- |
-| `curl -i -H "Origin: http://localhost:3000" http://localhost:8000/` | `access-control-allow-origin: http://localhost:3000`, `vary: Origin` |
-| `curl -i -H "Origin: http://evil.example" http://localhost:8000/` | 200, but no `access-control-allow-origin` |
-| preflight `OPTIONS /enrollments` from `http://localhost:3000` | 200, `access-control-allow-methods`, `access-control-allow-headers: content-type`, `access-control-max-age: 600` |
-
-CORS does not protect the data: the server still executes a request from a foreign origin. It only tells the browser whether the page may read the response.
-
-### camelCase in JSON
-
-All models (`Course`, `Stats`, `EnrollmentIn`, `Enrollment`) inherit from `CamelModel` (`alias_generator=to_camel`, `validate_by_name=True`, `validate_by_alias=True`). Python code keeps snake_case, while JSON uses camelCase, matching the TypeScript types in the frontend: `is_elective` → `isElective`, `course_id` → `courseId`, `student_name` → `studentName`. `validate_by_name=True` is required because `data.py` creates courses by field name (`is_elective=True`). Without it the value is silently ignored and every course becomes non-elective. Requires Pydantic 2.11+.
-
-Query parameters are not affected by aliases: the filter is still `?is_elective=true`.
-
-| Request | Result |
-| --- | --- |
-| `/courses` | 6 courses, keys `id, title, description, credits, isElective, likes` |
-| `/courses?is_elective=true` | 2 courses: `ai-integration`, `api-design` |
-| `/courses?isElective=true` | all 6 courses (unknown parameter is ignored) |
-| `/stats` | `{"total": 6, "totalCredits": 28, "electives": 2}` |
-
-### New routes
-
-The likes and enrollments are kept in memory, so they reset on every server restart.
-
-**`POST /courses/web-security/like`** → `200`
-
-```json
-{"id": "web-security", "title": "Web Security Essentials", "description": "JWT/OAuth2, XSS, CSRF, and SQL injection defense.", "credits": 4, "isElective": false, "likes": 22}
+```bash
+python check_db.py       # connected to course_catalog as catalog_app, PostgreSQL ...
+python check_models.py   # names only in models / in database: none
+python try_errors.py     # 5 of 5 as expected
 ```
 
-**`POST /courses/nope/like`** → `404`, `{"detail": "Course not found"}`
+## What changed in the API
 
-**`POST /enrollments`** with body `{"courseId": "web-security", "studentName": "Aigerim"}` → `201`
+- The data is stored in PostgreSQL, not in Python lists: likes, students, and enrollments
+  survive a server restart.
+- `POST /enrollments` now takes `studentId` (a number) instead of `studentName`: a student is
+  created first with `POST /students`, then enrolled.
+- New routes: `POST /students` and `GET /stats/courses` (enrollments per course, courses with
+  no enrollments show 0). `GET /enrollments` now also returns `courseTitle` and `studentName`
+  (a JOIN of three tables).
+- Every course has a required `level` field (`beginner`, `intermediate`, or `advanced`), and
+  `GET /courses?level=beginner` filters by it.
+- Database constraint violations become client errors: email taken or already enrolled → 409,
+  unknown course or student → 404, name shorter than 2 characters → 422 (Pydantic). An unknown
+  violation is a bug and gives 500.
 
-```json
-{"courseId": "web-security", "studentName": "Aigerim", "id": 1}
-```
+## Migrations
 
-- `"studentName": "A"` → `422`, `"loc": ["body", "studentName"]`, `"msg": "String should have at least 2 characters"`
-- `"courseId": "nope"` → `404`, `{"detail": "Course not found"}`
+| Command | What it does |
+|---------|--------------|
+| `alembic upgrade head` | applies all the missing migrations |
+| `alembic downgrade -1` | rolls back the last migration |
+| `alembic current` | shows the version of the database |
+| `alembic history` | shows the chain of migrations |
+| `alembic revision --autogenerate -m "text"` | writes a draft from models vs. database |
+| `alembic check` | reports whether the models and the database have diverged |
+| `alembic upgrade 0001:0002 --sql` | prints the SQL of a migration without running it |
+| `alembic stamp head` | marks the database as up to date without running migrations |
 
-**`GET /enrollments`** → `200`
+## Experiment log
 
-```json
-[{"courseId": "web-security", "studentName": "Aigerim", "id": 1}]
-```
+| # | Experiment | What I saw | Cause | How I fixed it |
+|---|------------|------------|-------|----------------|
+| 1 | the `uq` template in `naming_convention` changed | `check_models.py`: names only in models `['enrollments_course_id_unique', 'students_email_unique']`, only in database `['enrollments_course_id_student_id_key', 'students_email_key']` | the template builds the constraint names; with another template the models name the UNIQUE constraints differently from what PostgreSQL chose in Lab 6 | restored `%(table_name)s_%(column_0_N_name)s_key`; the check printed `none` twice |
+| 2 | `min_length` removed from `StudentIn`, name `N` | `500 Internal Server Error`; in the server log `IntegrityError: (psycopg.errors.CheckViolation) ... violates check constraint "students_name_check"` | Pydantic no longer stopped the request, so it reached the database; the CHECK protected the data, but `students_name_check` is not in `CONSTRAINT_ERRORS`, so it was treated as a bug (500) | restored `Field(min_length=2)`; `try_errors.py` prints 5 of 5 again |
+| 3 | a typo in a constraint name in the dictionary | duplicate email → `500`; log: `UniqueViolation ... unique constraint "students_email_key"` | the response is found by the exact constraint name; the key `students_email_uniq` never matches the real name | restored the key `students_email_key` |
+| 4 | `title` without `NOT NULL` in the database, `alembic check` | `Detected NOT NULL on column 'courses.title'`, `FAILED: New upgrade operations detected: [[('modify_nullable', ...`; with `varchar(100)`: `modify_type` | `alembic check` compares the models with the real database, so it notices manual changes too | `SET NOT NULL` and `TYPE text`. The first time the type was not restored, and autogenerate for 0002 also proposed `alter_column('title', type_=sa.Text())` — another sign that the database and the models differed; after `TYPE text` the check was clean |
+| 5 | automatic migration `0002` on existing data | `IntegrityError: (psycopg.errors.NotNullViolation) column "level" of relation "courses" contains null values`; `alembic current` stayed `0001` | autogenerate compares schemas, not data: a NOT NULL column without a default cannot be added to a table with rows | rewrote 0002 in three steps: add a nullable column → `UPDATE` → `SET NOT NULL` |
+| 6 | `import models` commented out in `env.py` | autogenerate created `0003_oops.py` with `drop_table` for `courses`, `students`, `enrollments` and `drop_index` | without the import the models are not registered, `Base.metadata` is empty, and Alembic thinks all tables are extra | deleted `0003_oops.py` without running it, restored `import models` |
+| 7 | a `phone` field in the model without a migration | `Detected added column 'students.phone'`, `FAILED: New upgrade operations detected: [('add_column', None, 'students', ...` | the model got ahead of the database; another developer's or the server's database would not have the column | removed the line; in real work I would add a migration in the same commit |
+| 8 | two migrations from one revision | `alembic heads` → `0003 (head)` and `0004 (head)`; `upgrade head` → `FAILED: Multiple head revisions are present` | two branches of history start from 0002, and Alembic does not know which head to apply | `alembic merge heads` created 0005 (mergepoint, one head); then deleted the experimental files 0003–0005, one head `0002` is left |
+
+## Decisions
+
+- **The response is chosen by the constraint name, and the error is caught after `commit`.**
+  SQLSTATE `23505` means "unique violated" for any UNIQUE (we have two: email and course+student),
+  and the message text depends on the version and language, so only the constraint name tells
+  which rule was broken. The error is caught after `commit` because a `SELECT` check done in
+  advance can become stale: between the check and the `INSERT`, another request can take the
+  same email. The database checks and inserts in one step, so we try and handle the refusal.
+- **A like is `UPDATE courses SET likes = likes + 1`.** If the program reads the number, adds 1,
+  and writes it back, two simultaneous requests read the same value and one like is lost. In
+  one `UPDATE` the database adds 1 itself and locks the row, so the second request waits and
+  adds 1 to the new value.
+- **Migration `0002` has three steps.** The table already has six courses. A `NOT NULL` column
+  without a default cannot be added (experiment 5), so first the column allows NULL, then the
+  existing rows are filled by a rule (elective → `beginner`, otherwise `intermediate`), and only
+  then NULL is forbidden. All three steps run in one transaction.
+
+## Migration 0002 self-check
+
+| What to check | Result |
+|---------------|--------|
+| Goal and steps | yes — one change (a required `level` column) in three clear steps |
+| Data | yes — the six existing rows are filled by a rule before `SET NOT NULL` |
+| Renames and drops | yes — no renames; only `downgrade` drops `level` |
+| Rollback | yes — `downgrade` works, but it erases the `level` values; acceptable here because the same rule restores them |
+| Verification | yes — read the `--sql` output, passed `downgrade -1` → `upgrade head`, `alembic check` is clean |
+| History | yes — one head (`alembic heads` → `0002`); the migration is committed together with the model, schema, filter, and seed changes |
+| Application | yes — `level` is added to `CourseOut`, a `?level=` filter, and `seed.sql`; clients get a new field in course responses |
