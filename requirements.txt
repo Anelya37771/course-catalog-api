@@ -1,2 +1,6 @@
 fastapi[standard]
 pydantic>=2.11
+sqlalchemy
+psycopg[binary]
+alembic
+pydantic-settings
