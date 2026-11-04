@@ -113,3 +113,40 @@ python try_errors.py     # 5 of 5 as expected
 | Verification | yes — read the `--sql` output, passed `downgrade -1` → `upgrade head`, `alembic check` is clean |
 | History | yes — one head (`alembic heads` → `0002`); the migration is committed together with the model, schema, filter, and seed changes |
 | Application | yes — `level` is added to `CourseOut`, a `?level=` filter, and `seed.sql`; clients get a new field in course responses |
+
+## Bonus
+
+All five bonus tasks were done on clean data (`python reset_seed.py` runs `seed.sql` again);
+after each one the models and migrations were rolled back. Scripts: `try_n_plus_1.py`,
+`try_lost_update.py`, `try_delete.py`, `reset_seed.py`.
+
+1. **A CHECK that autogenerate does not see** (`level IN ('beginner', 'intermediate', 'advanced')`).
+   With the `CheckConstraint` in the model, `alembic check` was clean and autogenerate gave an
+   empty migration (`pass`): Alembic does not compare CHECK constraints, so they are written by
+   hand with `op.create_check_constraint`. After the migration, `UPDATE courses SET level = 'expert'`
+   failed with `violates check constraint "courses_level_check"`. The first `downgrade` failed:
+   `constraint "courses_courses_level_check_check" ... does not exist` — a name that is not wrapped
+   in `op.f(...)` goes through `naming_convention` again and gets `courses_` and `_check` twice.
+   `op.f("courses_level_check")` marks the name as final; after that the rollback worked.
+2. **Renaming a column without losing data** (on a throwaway `scratch` database). After renaming
+   `description` to `summary` in the model, autogenerate proposed
+   `add_column('summary', nullable=False)` + `drop_column('description')`: every description would
+   be lost (and the `NOT NULL` column could not even be added to a table with rows).
+   `op.alter_column("courses", "description", new_column_name="summary")` is one
+   `ALTER TABLE ... RENAME COLUMN`: the descriptions stayed under the new name and `alembic check`
+   was clean.
+3. **N+1** (`try_n_plus_1.py`): lazy loading — 7 queries for 6 courses (1 for the list + 1 per
+   course); `selectinload` — 2 queries (the list + one `WHERE course_id IN (...)`); `joinedload` —
+   1 query with a `LEFT OUTER JOIN`. N+1 is visible with `SQL_ECHO=true`: many identical queries that
+   differ only in the parameter. `joinedload` repeats the course columns for every enrollment row,
+   so for one-to-many lists `selectinload` is usually the better choice.
+4. **Lost update** (`try_lost_update.py`): with `a.likes += 1` both sessions read 11 and both wrote
+   12 — one like was lost. With `python try_lost_update.py fixed` (`a.likes = Course.likes + 1`) the
+   database computes `likes + 1` from the current value at the moment of the `UPDATE`, so the result
+   is 13. If two such `UPDATE`s run at the same time, the second waits for the row lock of the first
+   (as in Lab 6) and then adds 1 to the committed value.
+5. **passive_deletes and ON DELETE CASCADE** (`try_delete.py`): without `passive_deletes=True` the
+   ORM loaded the student's enrollments and ran `UPDATE enrollments SET student_id=NULL` →
+   `NotNullViolation ... null value in column "student_id"`. With it, SQLAlchemy deletes only the
+   student and the database's `ON DELETE CASCADE` removes the enrollment: 2 students and 5
+   enrollments were left.
