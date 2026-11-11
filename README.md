@@ -243,6 +243,29 @@ Done on clean data (`python reset_seed.py`). Helper script: `try_post.py NAME EM
    commit (status, `type` slug, title); GraphQL needs nothing, because `userErrors` carry the code
    as is.
 
+3. **A blocking resolver: four requests at once** (`blocking_app.py` on port 8001 +
+   `blocking_client.py`, not committed). Each request runs `SELECT pg_sleep(0.5)`:
+
+   | Entrance | 4 requests at once |
+   |----------|--------------------|
+   | REST, `def` route | 0.53 s |
+   | GraphQL, sync resolver | 2.04 s |
+   | GraphQL, `async` + `run_in_threadpool` | 0.52 s |
+
+   A REST `def` route is run by FastAPI in a thread pool, so the four waits for the database go
+   in parallel in different threads. Strawberry's async GraphQL router calls a synchronous
+   resolver directly on the event-loop thread: while it waits for PostgreSQL, the loop can't
+   accept any other request, so the four waits line up (4 × 0.5 s). The difference between
+   variants 2 and 3 is one line: `return pause(info.context.db)` vs
+   `return await run_in_threadpool(pause, info.context.db)` — the second moves the blocking
+   call into a thread and frees the loop. In our project it isn't scary yet: the queries take
+   milliseconds, so the loop is blocked for milliseconds (our loaders are `async def` with a sync
+   session — the same pattern). It becomes scary with slow queries (reports, big tables without
+   indexes, a busy database) or calls to external services: one slow request then freezes every
+   other client of the server. Caveat: a single SQLAlchemy session can't be shared between fields
+   running in parallel threads, so `run_in_threadpool` with a shared session is not always safe —
+   the real fix is an async driver/session or a session per thread.
+
 ## Files of Lab 8
 
 | File | What it is |
