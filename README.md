@@ -207,6 +207,23 @@ depth 3) would be rejected, as would `try_n_plus_1.py`'s queries.
   stays in the server log. The query-shape limits (depth, aliases) run before execution, so a
   rejected query costs 0 SQL queries.
 
+## Bonus (Lab 8)
+
+Done on clean data (`python reset_seed.py`). Helper script: `try_post.py NAME EMAIL`.
+
+1. **Validation errors as Problem Details too.** Before: `python try_post.py N bad` →
+   `422 application/json` with FastAPI's `{"detail": [...]}`. A third handler in `problem.py`
+   catches `RequestValidationError` and answers `422 application/problem+json`,
+   `type …/validation-error`, `detail: "2 invalid value(s) in the request"` and an `errors` list
+   `[{"in": "body", "field": "name", "detail": "String should have at least 2 characters"},
+   {"in": "body", "field": "email", …}]`. Now `try_errors.py` shows `validation-error` in the
+   fifth row and all five errors share one format. The list comes from `exc.errors()`: Pydantic
+   collects **every** invalid value (with `loc` — where, `msg` — what), so the client fixes all
+   fields in one go. `errors` is an *extension member*: RFC 9457 defines only the five standard
+   fields and allows a problem type to add its own; a generic client that ignores `errors` still
+   understands `type/title/status/detail`. Query parameters work too: `/courses?page=abc` →
+   `{"in": "query", "field": "page", …}`.
+
 ## Files of Lab 8
 
 | File | What it is |
