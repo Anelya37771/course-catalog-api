@@ -224,6 +224,25 @@ Done on clean data (`python reset_seed.py`). Helper script: `try_post.py NAME EM
    understands `type/title/status/detail`. Query parameters work too: `/courses?page=abc` →
    `{"in": "query", "field": "page", …}`.
 
+2. **The `createStudent` mutation: one rule for REST and GraphQL.** Before: `python try_post.py "  " sp@example.com`
+   → `201`, a student with a name of two spaces was created (Pydantic's `min_length=2` counts
+   spaces). The rule "at least 2 characters after `strip()`" was put into
+   `services.create_student` (`ServiceError("INVALID_NAME", …)`), `PROBLEMS` got
+   `INVALID_NAME → 422, …/invalid-name`, and GraphQL got `CreateStudentInput`,
+   `CreateStudentPayload` and `createStudent(input)`. Results: GraphQL `name: "N"` →
+   `userErrors: INVALID_NAME`; an existing email → `EMAIL_TAKEN`; a valid student → `{"id": "5",
+   "name": "Nurlan Abenov"}`; REST `"  "` → `422 application/problem+json`, `type …/invalid-name`.
+   `try_graphql.py` still 8 of 8, the schema shows
+   `createStudent(input: CreateStudentInput!): CreateStudentPayload!`.
+   Deliberate break: with the `INVALID_NAME` line commented out in `PROBLEMS`, GraphQL still
+   answered `INVALID_NAME` (it doesn't use the table), but REST gave `500 Internal Server Error`
+   (text/plain) with `KeyError: 'INVALID_NAME'` in the server log — the code had no REST
+   translation. Why the rule is written once: both entrances call the same service, so one
+   check covers both and they can't drift apart (before the fix REST let the name through and
+   GraphQL had no check at all). When adding a new error code: add it to `PROBLEMS` in the same
+   commit (status, `type` slug, title); GraphQL needs nothing, because `userErrors` carry the code
+   as is.
+
 ## Files of Lab 8
 
 | File | What it is |
