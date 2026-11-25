@@ -226,6 +226,30 @@ away), and `SameSite=Lax` stops it from being sent by other sites' forms.
   so a new page that forgets it simply has no user to show instead of silently opening. The
   proxy stays as a cheap first filter that keeps anonymous visitors off the server.
 
+## Bonus (Lab 9, branch `lab9-extras`)
+
+The submitted version (`main`) stays without these changes, as the lab requires.
+
+### 1. Closed by default: a router with a dependency
+
+`protected = APIRouter(dependencies=[Depends(get_current_user)])` with a demonstration
+`GET /secret` that knows nothing about tokens: without a token —
+`401`, `www-authenticate: Bearer`, Problem Details `"detail":"Not authenticated","instance":"/secret"`;
+with a token — `{"ok":true}`. `scan_routes.py` picked the new route from `/openapi.json` by
+itself: `GET /secret  401  200  200`, and it is **not** in the "open without a token" list
+(still the same eight). Not a single line of protection in the route itself. `/secret` was
+deleted after the experiment.
+
+Which open spots I would move into such a router: `POST /students` (with `AdminUser` as the
+router dependency, so admin-only), `GET /students/{id}` and `GET /students/{id}/enrollments`
+(router with `CurrentUser` + the owner check inside), `POST /courses/{id}/like`, and every
+future route by default. Deliberately outside it: `GET /`, `GET /courses`,
+`GET /courses/{id}`, `GET /stats/courses` (the public catalog), `POST /auth/login` (you can't
+require a token to get a token) and `/graphql` (anonymous queries are allowed there; its
+fields have their own permission classes). The right default is the opposite of today's:
+`app` itself would hold only the explicitly public routes, everything else goes into the
+protected router.
+
 ## Lab 8 (archive)
 
 ### What changed in the API (Lab 8)
