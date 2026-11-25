@@ -52,7 +52,7 @@ def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], db: SessionDep)
     if user is None:
         # one text for any failure: no hint whether the e-mail or the password is wrong
         raise unauthorized("Incorrect email or password")
-    return Token(access_token=create_access_token(user.id))
+    return Token(access_token=create_access_token(user.id, user.token_version))
 
 
 def get_optional_user(
@@ -61,12 +61,13 @@ def get_optional_user(
     if token is None:
         return None  # anonymous: the next step decides
     try:
-        user_id = read_access_token(token)
+        user_id, version = read_access_token(token)
     except jwt.InvalidTokenError:
         raise unauthorized("Invalid or expired token") from None
     # the role and the very existence of the user are taken from the database
     user = db.get(User, user_id)
-    if user is None:
+    # no extra query: the row is read anyway; an old version = a revoked token
+    if user is None or user.token_version != version:
         raise unauthorized("Invalid or expired token")
     return user
 
@@ -78,6 +79,13 @@ def get_current_user(user: Annotated[User | None, Depends(get_optional_user)]) -
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+@router.post("/logout-all", status_code=204)
+def logout_all(user: CurrentUser, db: SessionDep):
+    """Log out on all devices: every token issued so far stops working."""
+    user.token_version += 1
+    db.commit()
 
 
 def require_admin(user: CurrentUser) -> User:

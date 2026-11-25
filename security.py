@@ -15,10 +15,11 @@ password_hash = PasswordHash.recommended()  # Argon2id
 DUMMY_HASH = password_hash.hash("not-a-real-password")
 
 
-def create_access_token(user_id: int) -> str:
+def create_access_token(user_id: int, version: int) -> str:
     now = datetime.now(timezone.utc)
     claims = {
         "sub": str(user_id),  # RFC 7519: sub is a string
+        "ver": version,  # the user's token version at the time of issue
         "iss": ISSUER,
         "iat": now,
         "exp": now + timedelta(minutes=settings.access_token_minutes),
@@ -26,8 +27,8 @@ def create_access_token(user_id: int) -> str:
     return jwt.encode(claims, settings.secret_key, algorithm=ALGORITHM)
 
 
-def read_access_token(token: str) -> int:
-    """Returns the user id or raises jwt.InvalidTokenError."""
+def read_access_token(token: str) -> tuple[int, int]:
+    """Returns (user id, token version) or raises jwt.InvalidTokenError."""
     claims = jwt.decode(
         token,
         settings.secret_key,
@@ -36,6 +37,7 @@ def read_access_token(token: str) -> int:
         options={"require": ["exp", "sub", "iss"]},  # no exp - no entry
     )
     try:
-        return int(claims["sub"])
-    except ValueError:
-        raise jwt.InvalidTokenError("sub is not a user id") from None
+        return int(claims["sub"]), int(claims["ver"])
+    except (KeyError, ValueError):
+        # a token without ver (issued before the migration) is invalid like any other
+        raise jwt.InvalidTokenError("sub or ver is not valid") from None

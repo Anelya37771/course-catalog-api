@@ -76,6 +76,8 @@ class User(Base):
     # Only the Argon2id hash is stored, never the password itself
     password_hash: Mapped[str]
     role: Mapped[str] = mapped_column(server_default=text("'student'"))
+    # Increased by "log out on all devices": tokens with an older version are rejected
+    token_version: Mapped[int] = mapped_column(server_default=text("0"))
     # One student - one account; NULL for the administrator; the account survives
     # the deletion of the student profile (ON DELETE SET NULL)
     student_id: Mapped[int | None] = mapped_column(

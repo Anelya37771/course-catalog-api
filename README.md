@@ -276,6 +276,32 @@ crack. Remedies: force a password reset for accounts with outdated parameters af
 period, or wrap the old hash (`argon2id(old_hash)`) — at the cost of a more complex
 verification. Daniyar's password was put back with `python seed_users.py`.
 
+### 3. Log out on all devices: `token_version`
+
+Four edits: a `token_version` column (`server_default=text("0")`, migration `0004` with a
+single `add_column`, `alembic check` clean); the token carries `"ver"` and
+`read_access_token` returns `(user_id, version)` (a token without `ver` → `KeyError` →
+invalid); `get_optional_user` rejects a token whose `ver` differs from the row —
+**no extra query**, the row is read anyway; `POST /auth/logout-all` (204) increments the number.
+
+Right after the edits `try_tokens.py` gave `FAIL valid token 401` (**8 of 9**): its hand-made
+claims had no `ver`. With `"ver": 0` added — 9 of 9 again; `try_auth`, `try_access`,
+`try_errors`, `try_graphql_access`, `try_graphql` unchanged (6/6, 14/14, 5/5, 9/9, 8/8).
+
+Revocation: Aigerim's token → `GET /me` **200**; `POST /auth/logout-all` → **204**; the same
+token → **401** `Invalid or expired token`; a new login → 200, its payload has `ver: 1`;
+`SELECT email, token_version` → `aigerim@example.com | 1`, the others `0`.
+`logout-all` without a token → 401.
+
+What it guarantees now: after "log out on all devices" every token issued to this user so far
+— on any device, including a stolen copy — stops working at the next request, not in 15
+minutes. What it doesn't: one device can't be logged out separately (one counter for all
+tokens: logging out the phone also logs out the laptop), and a token stolen *after* the
+logout is as good as ever until its `exp`. The frontend "Log out" button would then call
+`POST /auth/logout-all` with the token from the cookie **before** `deleteSession()` — or, as a
+separate "Log out everywhere" button, keep the ordinary "Log out" as cookie deletion only.
+State restored on `main`: `alembic downgrade 0003` and `python seed_users.py`.
+
 ## Lab 8 (archive)
 
 ### What changed in the API (Lab 8)
