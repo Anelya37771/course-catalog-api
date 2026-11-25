@@ -250,6 +250,32 @@ fields have their own permission classes). The right default is the opposite of 
 `app` itself would hold only the explicitly public routes, everything else goes into the
 protected router.
 
+### 2. Hashes get old: `verify_and_update`
+
+Daniyar got an "outdated" hash made with
+`Argon2Hasher(time_cost=1, memory_cost=1024, parallelism=1)`: `$argon2id$v=19$m=1024,t=1,p=1$irH0…`.
+`authenticate` now calls `password_hash.verify_and_update(password, hashed)` and saves the new
+hash only when the user exists, the password is right and a new hash was returned.
+
+| Moment | `hash_start` |
+|--------|--------------|
+| before login | `$argon2id$v=19$m=1024,t=1,p=1$irH0` |
+| after a **wrong** password (401) | `$argon2id$v=19$m=1024,t=1,p=1$irH0` — untouched |
+| after the right password (200) | `$argon2id$v=19$m=65536,t=3,p=4$kaL` |
+| after a second login | `$argon2id$v=19$m=65536,t=3,p=4$kaL` — no more updates |
+
+`try_auth.py` 6 of 6, `try_timing.py` 30.6 / 30.7 ms — the equal-time protection still holds
+(`DUMMY_HASH` is verified, never rewritten).
+
+Three facts: (1) the parameters were **1 MiB, 1 pass, 1 thread** and became the recommended
+**64 MiB, 3 passes, 4 threads** — the hash string itself says which, so old and new hashes
+live side by side in one column. (2) The update happens at login because it is the only moment
+the server holds the plain password: a hash can't be "re-hashed" without it. (3) Users who
+don't log in for years keep their weak hashes; if the table leaks, those are the cheapest to
+crack. Remedies: force a password reset for accounts with outdated parameters after some
+period, or wrap the old hash (`argon2id(old_hash)`) — at the cost of a more complex
+verification. Daniyar's password was put back with `python seed_users.py`.
+
 ## Lab 8 (archive)
 
 ### What changed in the API (Lab 8)

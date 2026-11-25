@@ -35,7 +35,14 @@ def authenticate(db: Session, email: str, password: str) -> User | None:
     # A hash is verified in every outcome: the response time must not reveal
     # whether the e-mail is registered.
     hashed = user.password_hash if user else DUMMY_HASH
-    valid = password_hash.verify(password, hashed)
+    # verify_and_update also returns a new hash if the stored one has outdated
+    # parameters (or None if they are current)
+    valid, new_hash = password_hash.verify_and_update(password, hashed)
+    # rehash only for a found user with the right password: a failed login must not
+    # overwrite anything, and DUMMY_HASH needs no update
+    if user and valid and new_hash:
+        user.password_hash = new_hash
+        db.commit()
     return user if user and valid else None
 
 
